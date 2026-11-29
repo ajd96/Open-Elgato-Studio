@@ -2,6 +2,7 @@
 
 #include <gst/video/video.h>
 
+#include <string_view>
 #include <utility>
 
 namespace studio {
@@ -14,6 +15,22 @@ std::string errorMessage(GError* error, const char* fallback)
     std::string message = error->message;
     g_error_free(error);
     return message;
+}
+
+std::string pipelineError(GstMessage* message)
+{
+    GError* error = nullptr;
+    gchar* details = nullptr;
+    gst_message_parse_error(message, &error, &details);
+
+    auto description = errorMessage(error, "The capture pipeline failed.");
+    const std::string_view debug = details ? details : "";
+    if (debug.find("reason not-negotiated") != std::string_view::npos)
+        description += " Video format negotiation failed (not-negotiated).";
+    else if (debug.find("reason not-linked") != std::string_view::npos)
+        description += " The video stream could not connect to the preview (not-linked).";
+    g_free(details);
+    return description;
 }
 
 std::string previewDescription(GstAppSink* sink)
@@ -43,6 +60,27 @@ std::string previewDescription(GstAppSink* sink)
 
 } // namespace
 
+Caps preferredCameraCaps(GstCaps* advertised)
+{
+    if (!advertised || gst_caps_is_any(advertised))
+        return {};
+
+    // Try common USB camera modes before letting an unconstrained source choose a
+    // higher-data-rate format. Prefer ordinary system-memory raw video at each size.
+    const Caps preferences(gst_caps_from_string(
+        "video/x-raw,format=(string){NV12,YUY2,UYVY,I420},width=1280,height=720,framerate=30/1;"
+        "image/jpeg,width=1280,height=720,framerate=30/1;"
+        "video/x-raw,format=(string){NV12,YUY2,UYVY,I420},width=1920,height=1080,framerate=30/1;"
+        "image/jpeg,width=1920,height=1080,framerate=30/1;"
+        "video/x-raw,format=(string){NV12,YUY2,UYVY,I420},width=640,height=480,framerate=30/1;"
+        "image/jpeg,width=640,height=480,framerate=30/1"));
+    Caps supported(gst_caps_intersect_full(preferences.get(), advertised, GST_CAPS_INTERSECT_FIRST));
+    if (gst_caps_is_empty(supported.get()))
+        return {};
+
+    return Caps(gst_caps_fixate(gst_caps_truncate(supported.release())));
+}
+
 CaptureSession::~CaptureSession()
 {
     stop();
@@ -55,9 +93,11 @@ std::string CaptureSession::start(const std::string& device, void* previewWidget
     const std::string source = device.empty()
         ? "videotestsrc is-live=true pattern=smpte ! "
           "video/x-raw,format=I420,width=1280,height=720,framerate=30/1"
-        : "v4l2src name=camera ! decodebin ! video/x-raw";
+        : "v4l2src name=camera ! capsfilter name=camera_mode ! "
+          "decodebin force-sw-decoders=true ! video/x-raw";
     const std::string preview = previewWidget
-        ? "videoconvert ! glupload ! glcolorconvert ! video/x-raw(memory:GLMemory),format=RGBA ! "
+        ? "videoconvert ! video/x-raw,format=RGBA ! glupload ! "
+          "video/x-raw(memory:GLMemory),format=RGBA,texture-target=2D ! "
           "qml6glsink name=preview sync=false"
         : "fakesink name=preview sync=false";
 
@@ -81,6 +121,9 @@ std::string CaptureSession::start(const std::string& device, void* previewWidget
         gst_object_unref(camera);
     }
 
+    snapshotSink_ = GST_APP_SINK(gst_bin_get_by_name(GST_BIN(pipeline_), "snapshot"));
+    bus_ = gst_element_get_bus(pipeline_);
+
     if (previewWidget) {
         GstElement* sink = gst_bin_get_by_name(GST_BIN(pipeline_), "preview");
         g_object_set(sink, "widget", previewWidget, nullptr);
@@ -93,15 +136,33 @@ std::string CaptureSession::start(const std::string& device, void* previewWidget
         }
     }
 
-    snapshotSink_ = GST_APP_SINK(gst_bin_get_by_name(GST_BIN(pipeline_), "snapshot"));
-    bus_ = gst_element_get_bus(pipeline_);
-    if (gst_element_set_state(pipeline_, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
+    const auto startupError = [this](const char* fallback) -> std::string {
         const auto statuses = pollStatus();
         stop();
         if (!statuses.empty() && statuses.back().kind == CaptureStatus::Kind::stopped)
             return statuses.back().message;
-        return "The capture pipeline could not start.";
+        return fallback;
+    };
+
+    if (!device.empty()) {
+        if (gst_element_set_state(pipeline_, GST_STATE_READY) == GST_STATE_CHANGE_FAILURE)
+            return startupError("Could not open the video capture device.");
+
+        GstElement* camera = gst_bin_get_by_name(GST_BIN(pipeline_), "camera");
+        GstPad* output = gst_element_get_static_pad(camera, "src");
+        const Caps advertised(gst_pad_query_caps(output, nullptr));
+        gst_object_unref(output);
+        gst_object_unref(camera);
+
+        if (const auto mode = preferredCameraCaps(advertised.get())) {
+            GstElement* filter = gst_bin_get_by_name(GST_BIN(pipeline_), "camera_mode");
+            g_object_set(filter, "caps", mode.get(), nullptr);
+            gst_object_unref(filter);
+        }
     }
+
+    if (gst_element_set_state(pipeline_, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE)
+        return startupError("The capture pipeline could not start.");
 
     return {};
 }
@@ -130,11 +191,8 @@ std::vector<CaptureStatus> CaptureSession::pollStatus()
     while (GstMessage* message = gst_bus_pop_filtered(bus_, types)) {
         const auto type = GST_MESSAGE_TYPE(message);
         if (type == GST_MESSAGE_ERROR || type == GST_MESSAGE_EOS) {
-            GError* error = nullptr;
-            if (type == GST_MESSAGE_ERROR)
-                gst_message_parse_error(message, &error, nullptr);
-            statuses.push_back({CaptureStatus::Kind::stopped,
-                                errorMessage(error, "The video source stopped sending frames.")});
+            statuses.push_back({CaptureStatus::Kind::stopped, type == GST_MESSAGE_ERROR
+                ? pipelineError(message) : "The video source stopped sending frames."});
             gst_message_unref(message);
             stop();
             break;

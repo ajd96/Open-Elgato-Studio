@@ -15,6 +15,14 @@ struct SampleDeleter {
 };
 using Sample = std::unique_ptr<GstSample, SampleDeleter>;
 
+struct CapsDeleter {
+    void operator()(GstCaps* caps) const { gst_caps_unref(caps); }
+};
+using Caps = std::unique_ptr<GstCaps, CapsDeleter>;
+
+// Prefer an advertised, moderate-bandwidth mode. Null keeps device auto-negotiation.
+Caps preferredCameraCaps(GstCaps* advertised);
+
 struct CaptureStatus {
     enum class Kind { started, stopped };
     Kind kind;

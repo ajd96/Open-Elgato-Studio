@@ -5,7 +5,8 @@ See the [architecture and milestone plan](docs/elgato-studio-linux-architecture.
 
 The first Milestone 1 build lists V4L2 capture endpoints, previews one source at a time
 and saves PNG snapshots. A synthetic test pattern lets you exercise the workflow without a device.
-Preview currently negotiates the source format automatically. Audio monitoring, manual mode selection,
+Preview selects an advertised 30 fps mode where available, starting with 720p for USB cameras.
+Audio monitoring, manual mode selection,
 MP4 recording and recovery are pending Milestone 1 work.
 
 ## Build on Ubuntu 24.04 LTS
@@ -44,6 +45,17 @@ If startup reports a missing GStreamer element, check `qml6glsink`, `glupload`,
 4. Unplug the device during preview and check whether the application reports that capture
    stopped. Reconnect, refresh the list and start preview again. Record the device model,
    revision, negotiated dimensions and frame rate when reporting results.
+
+If the camera is listed but preview fails, run the app from a terminal to capture the
+GStreamer error and V4L2 format negotiation details.
+
+```sh
+GST_DEBUG_NO_COLOR=1 GST_DEBUG='2,v4l2*:5' ./build/open-elgato-studio 2>facecam-preview.log
+```
+
+Start the camera preview, close the app, and check the final error lines in `facecam-preview.log`.
+If reporting the failure, include the on-screen message and the relevant error lines. Remove
+any serial numbers, usernames or private paths from the log excerpt before sharing it.
 
 ## Headless build
 

@@ -8,6 +8,21 @@
 
 namespace {
 
+bool verifyCameraMode(const char* advertised, const char* expected)
+{
+    const studio::Caps modes(gst_caps_from_string(advertised));
+    const auto selected = studio::preferredCameraCaps(modes.get());
+    if (!expected && !selected)
+        return true;
+    if (expected && selected) {
+        const studio::Caps expectedMode(gst_caps_from_string(expected));
+        if (gst_caps_is_fixed(selected.get()) && gst_caps_is_equal(selected.get(), expectedMode.get()))
+            return true;
+    }
+    std::cerr << "Unexpected preview mode for " << advertised << '\n';
+    return false;
+}
+
 bool verifyNonCaptureDevice(studio::CaptureSession& session)
 {
     const auto error = session.start("/dev/null", nullptr);
@@ -72,6 +87,15 @@ int main()
 {
     gst_init(nullptr, nullptr);
     studio::CaptureSession session;
-    return verifyNonCaptureDevice(session) && verifySnapshot(session) && verifySnapshot(session)
+    const bool rawCamera = verifyCameraMode(
+        "video/x-raw,format=UYVY,width=1920,height=1080,framerate=60/1;"
+        "video/x-raw,format=YUY2,width=1280,height=720,framerate=(fraction){60/1,30/1}",
+        "video/x-raw,format=YUY2,width=1280,height=720,framerate=30/1");
+    const bool jpegCamera = verifyCameraMode(
+        "image/jpeg,width=1920,height=1080,framerate=30/1",
+        "image/jpeg,width=1920,height=1080,framerate=30/1");
+    const bool otherCamera = verifyCameraMode("video/x-h264,width=1920,height=1080,framerate=60/1", nullptr);
+    return rawCamera && jpegCamera && otherCamera
+        && verifyNonCaptureDevice(session) && verifySnapshot(session) && verifySnapshot(session)
         ? 0 : 1;
 }
