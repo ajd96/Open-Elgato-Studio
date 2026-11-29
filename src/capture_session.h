@@ -1,0 +1,47 @@
+#pragma once
+
+#include <gst/app/gstappsink.h>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace studio {
+
+struct SampleDeleter {
+    void operator()(GstSample* sample) const { gst_sample_unref(sample); }
+};
+using Sample = std::unique_ptr<GstSample, SampleDeleter>;
+
+struct CaptureStatus {
+    enum class Kind { started, stopped };
+    Kind kind;
+    std::string message;
+};
+
+class CaptureSession {
+public:
+    CaptureSession() = default;
+    ~CaptureSession();
+
+    CaptureSession(const CaptureSession&) = delete;
+    CaptureSession& operator=(const CaptureSession&) = delete;
+
+    // An empty device path selects the synthetic source. A null widget selects headless preview.
+    std::string start(const std::string& device, void* previewWidget);
+    void stop();
+    bool active() const { return pipeline_ != nullptr; }
+
+    std::vector<CaptureStatus> pollStatus();
+    Sample takeSnapshotFrame(std::chrono::milliseconds timeout = {});
+    static std::vector<std::uint8_t> encodePng(GstSample* frame, std::string& error);
+
+private:
+    GstElement* pipeline_{};
+    GstAppSink* snapshotSink_{};
+    GstBus* bus_{};
+};
+
+} // namespace studio
