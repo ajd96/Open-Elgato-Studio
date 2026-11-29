@@ -29,12 +29,20 @@ ApplicationWindow {
                 model: studio.sources
                 enabled: !studio.active
                 Accessible.name: qsTr("Video source")
+                onActivated: index => {
+                    studio.selectSource(index)
+                    mode.currentIndex = 0
+                }
             }
 
             Button {
                 text: qsTr("Refresh")
                 enabled: !studio.active
-                onClicked: studio.refreshSources()
+                onClicked: {
+                    studio.refreshSources()
+                    source.currentIndex = 0
+                    mode.currentIndex = 0
+                }
             }
 
             Button {
@@ -43,9 +51,30 @@ ApplicationWindow {
                     if (studio.active)
                         studio.stopPreview()
                     else
-                        studio.startPreview(source.currentIndex, preview)
+                        studio.startPreview(mode.currentIndex, preview)
                 }
             }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+
+            Label { text: qsTr("Video mode") }
+
+            ComboBox {
+                id: mode
+                Layout.fillWidth: true
+                model: studio.videoModes
+                enabled: !studio.active && count > 1
+                Accessible.name: qsTr("Video mode")
+            }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            text: studio.videoModeStatus
+            visible: !studio.active && text.length > 0
+            wrapMode: Text.Wrap
         }
 
         Rectangle {

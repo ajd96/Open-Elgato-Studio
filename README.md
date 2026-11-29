@@ -5,9 +5,9 @@ See the [architecture and milestone plan](docs/elgato-studio-linux-architecture.
 
 The first Milestone 1 build lists V4L2 capture endpoints, previews one source at a time
 and saves PNG snapshots. A synthetic test pattern lets you exercise the workflow without a device.
-Preview selects an advertised 30 fps mode where available, starting with 720p for USB cameras.
-Audio monitoring, manual mode selection,
-MP4 recording and recovery are pending Milestone 1 work.
+Auto preview prefers an advertised 720p30 mode when available. The **Video mode** menu
+also lists discrete raw and MJPEG modes advertised by the selected device. Stop preview
+before changing modes. Audio monitoring, MP4 recording and recovery are pending Milestone 1 work.
 
 ## Build on Ubuntu 24.04 LTS
 
@@ -38,13 +38,17 @@ If startup reports a missing GStreamer element, check `qml6glsink`, `glupload`,
 2. Select **Save PNG**, then **Open media folder**. Open the snapshot and verify it shows the
    pattern at 1280 × 720. The default destination is the **Open Elgato Studio** directory
    under your system Videos directory.
-3. Stop preview and connect a Facecam or a UVC capture card with an active HDMI input.
-   Select **Refresh**, choose its capture endpoint, and try preview and snapshot again.
-   If capture fails, check that the session can open the video node and that another
-   application has released it.
-4. Unplug the device during preview and check whether the application reports that capture
-   stopped. Reconnect, refresh the list and start preview again. Record the device model,
-   revision, negotiated dimensions and frame rate when reporting results.
+3. Stop preview and connect the Facecam. Select **Refresh**, choose its capture endpoint
+   and start with **Auto**. Confirm that preview and snapshot still work. If capture fails,
+   check session access to the video node and release the device in any other application.
+4. Stop preview and choose two advertised modes, one at a time. Check that the resolution,
+   frame rate and input format in the status match each selection. Try a snapshot in one mode.
+   If a mode fails to start, select **Auto** and verify that preview still works.
+5. Unplug the Facecam during preview. Confirm capture stops, then reconnect, refresh the
+   list, reselect the camera and start preview again. Record the device model, revision,
+   negotiated dimensions and frame rate when reporting results.
+
+Capture-card qualification is tracked separately and requires access to a physical UVC capture card.
 
 If the camera is listed but preview fails, run the app from a terminal to capture the
 GStreamer error and V4L2 format negotiation details.

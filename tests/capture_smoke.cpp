@@ -25,6 +25,12 @@ bool verifyCameraMode(const char* advertised, const char* expected)
 
 bool verifyNonCaptureDevice(studio::CaptureSession& session)
 {
+    std::string probeError;
+    if (!session.cameraModes("/dev/null", probeError).empty() || probeError.empty() || session.active()) {
+        std::cerr << "The mode probe did not reject a non-capture device cleanly.\n";
+        return false;
+    }
+
     const auto error = session.start("/dev/null", nullptr);
     if (!error.empty() && !session.active())
         return true;
@@ -38,6 +44,39 @@ bool verifyNonCaptureDevice(studio::CaptureSession& session)
 
     std::cerr << "A non-capture device did not fail cleanly.\n";
     return false;
+}
+
+bool verifyManualCameraModes()
+{
+    const studio::Caps advertised(gst_caps_from_string(
+        "video/x-raw,format=(string){YUY2,NV12},width=1280,height=720,"
+        "framerate=(fraction){30/1,60000/1001,0/1};"
+        "video/x-raw,format=YUY2,width=1280,height=720,framerate=30/1,colorimetry=bt709;"
+        "image/jpeg,width=1920,height=1080,framerate=30/1;"
+        "video/x-raw,format=YUY2,width=(int)[640,1920],height=1080,framerate=30/1;"
+        "video/x-raw(memory:DMABuf),format=NV12,width=1280,height=720,framerate=30/1;"
+        "video/x-h264,width=1920,height=1080,framerate=60/1"));
+    const auto modes = studio::discreteCameraModes(advertised.get());
+    if (modes.size() != 5) {
+        std::cerr << "Expected four unique discrete raw modes and one MJPEG mode.\n";
+        return false;
+    }
+    const studio::Caps fractional(gst_caps_from_string(
+        "video/x-raw,format=YUY2,width=1280,height=720,framerate=60000/1001"));
+    const auto hasFractional = std::ranges::any_of(modes, [&](const studio::VideoMode& mode) {
+        return gst_caps_is_equal(mode.caps.get(), fractional.get())
+            && mode.description == "1280 × 720 · 60000/1001 fps · YUY2";
+    });
+    const auto hasJpeg = std::ranges::any_of(modes, [](const studio::VideoMode& mode) {
+        return mode.description == "1920 × 1080 · 30 fps · MJPEG";
+    });
+    const auto validCaps = std::ranges::all_of(modes, [&](const studio::VideoMode& mode) {
+        return gst_caps_is_fixed(mode.caps.get())
+            && gst_caps_can_intersect(mode.caps.get(), advertised.get());
+    });
+    if (!hasFractional || !hasJpeg || !validCaps)
+        std::cerr << "Manual mode selection lost format, frame rate, or driver compatibility.\n";
+    return hasFractional && hasJpeg && validCaps;
 }
 
 bool verifySnapshot(studio::CaptureSession& session)
@@ -95,7 +134,7 @@ int main()
         "image/jpeg,width=1920,height=1080,framerate=30/1",
         "image/jpeg,width=1920,height=1080,framerate=30/1");
     const bool otherCamera = verifyCameraMode("video/x-h264,width=1920,height=1080,framerate=60/1", nullptr);
-    return rawCamera && jpegCamera && otherCamera
+    return rawCamera && jpegCamera && otherCamera && verifyManualCameraModes()
         && verifyNonCaptureDevice(session) && verifySnapshot(session) && verifySnapshot(session)
         ? 0 : 1;
 }

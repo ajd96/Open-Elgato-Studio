@@ -78,18 +78,43 @@ void DesktopController::refreshSources()
         const auto node = QString::fromStdString(device.path).section('/', -1);
         sourceLabels_.append(tr("%1 (%2)").arg(name, node));
     }
+    selectSource(0);
     emit sourcesChanged();
 }
 
-void DesktopController::startPreview(int sourceIndex, QQuickItem* previewItem)
+void DesktopController::selectSource(int sourceIndex)
 {
-    if (active() || !previewItem || sourceIndex < 0
+    if (active() || sourceIndex < 0
         || static_cast<std::size_t>(sourceIndex) > devices_.size())
         return;
 
-    const std::string path = sourceIndex == 0 ? std::string{} : devices_[sourceIndex - 1].path;
+    sourceIndex_ = static_cast<std::size_t>(sourceIndex);
+    modeLabels_ = {tr("Auto")};
+    modeStatus_.clear();
+    modes_.clear();
+    if (sourceIndex_ != 0) {
+        std::string error;
+        modes_ = session_.cameraModes(devices_[sourceIndex_ - 1].path, error);
+        for (const auto& mode : modes_)
+            modeLabels_.append(QString::fromStdString(mode.description));
+        if (!error.empty())
+            modeStatus_ = QString::fromStdString(error);
+        else if (modes_.empty())
+            modeStatus_ = tr("This device reports no discrete raw or MJPEG modes. Auto is available.");
+    }
+    emit videoModesChanged();
+}
+
+void DesktopController::startPreview(int modeIndex, QQuickItem* previewItem)
+{
+    if (active() || !previewItem || modeIndex < 0
+        || static_cast<std::size_t>(modeIndex) > modes_.size())
+        return;
+
+    const std::string path = sourceIndex_ == 0 ? std::string{} : devices_[sourceIndex_ - 1].path;
+    GstCaps* mode = modeIndex == 0 ? nullptr : modes_[modeIndex - 1].caps.get();
     updatePreviewStatus(tr("Starting preview…"));
-    const auto error = session_.start(path, previewItem);
+    const auto error = session_.start(path, previewItem, mode);
     if (!error.empty()) {
         updatePreviewStatus(QString::fromStdString(error));
         return;

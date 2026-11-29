@@ -23,6 +23,12 @@ using Caps = std::unique_ptr<GstCaps, CapsDeleter>;
 // Prefer an advertised, moderate-bandwidth mode. Null keeps device auto-negotiation.
 Caps preferredCameraCaps(GstCaps* advertised);
 
+struct VideoMode {
+    Caps caps;
+    std::string description;
+};
+std::vector<VideoMode> discreteCameraModes(const GstCaps* advertised);
+
 struct CaptureStatus {
     enum class Kind { started, stopped };
     Kind kind;
@@ -38,7 +44,8 @@ public:
     CaptureSession& operator=(const CaptureSession&) = delete;
 
     // An empty device path selects the synthetic source. A null widget selects headless preview.
-    std::string start(const std::string& device, void* previewWidget);
+    std::string start(const std::string& device, void* previewWidget, GstCaps* requestedMode = nullptr);
+    std::vector<VideoMode> cameraModes(const std::string& device, std::string& error) const;
     void stop();
     bool active() const { return pipeline_ != nullptr; }
 
