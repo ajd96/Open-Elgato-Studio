@@ -194,22 +194,31 @@ std::string CaptureSession::start(const std::string& device, void* previewWidget
     stop();
 
     const std::string source = device.empty()
-        ? "videotestsrc is-live=true pattern=smpte ! "
-          "video/x-raw,format=I420,width=1280,height=720,framerate=30/1"
-        : "v4l2src name=camera ! capsfilter name=camera_mode ! "
+        ? "videotestsrc is-live=true pattern=smpte ! capsfilter name=capture_mode"
+        : "v4l2src name=camera ! capsfilter name=capture_mode ! "
           "decodebin force-sw-decoders=true ! video/x-raw";
-    const std::string preview = previewWidget
-        ? "videoconvert ! video/x-raw,format=RGBA ! glupload ! "
-          "video/x-raw(memory:GLMemory),format=RGBA,texture-target=2D ! "
-          "qml6glsink name=preview sync=false"
-        : "fakesink name=preview sync=false";
+    std::string preview = "fakesink name=preview sync=false";
+    if (previewWidget) {
+        const bool cpuConversion = g_strcmp0(g_getenv("OPEN_ELGATO_STUDIO_CPU_PREVIEW"), "1") == 0;
+        // Pass uploadable formats through videoconvert. Qt can render NV12 and YV12
+        // textures directly, and glcolorconvert handles formats Qt cannot consume.
+        const std::string conversion = cpuConversion
+            ? "videoconvert ! video/x-raw,format=RGBA ! glupload ! "
+              "video/x-raw(memory:GLMemory),format=RGBA,texture-target=2D ! "
+            : "videoconvert ! glupload ! glcolorconvert ! "
+              "video/x-raw(memory:GLMemory),format=(string){RGBA,NV12,YV12},texture-target=2D ! ";
+        preview = conversion +
+            "qml6glsink name=preview sync=false enable-last-sample=false";
+    }
 
+    // The snapshot sink already keeps just the newest sample. It can accept frames
+    // directly from the tee without keeping a second queue of capture buffers alive.
     GError* error = nullptr;
     pipeline_ = gst_parse_launch((source + " ! tee name=video "
         "video. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
         + preview + " "
-        "video. ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
-        "appsink name=snapshot max-buffers=1 drop=true sync=false enable-last-sample=false")
+        "video. ! appsink name=snapshot max-buffers=1 drop=true sync=false async=false "
+        "enable-last-sample=false wait-on-eos=false")
         .c_str(), &error);
 
     if (error || !pipeline_) {
@@ -218,7 +227,12 @@ std::string CaptureSession::start(const std::string& device, void* previewWidget
         return message;
     }
 
-    if (!device.empty()) {
+    Caps automaticMode;
+    if (device.empty()) {
+        if (!requestedMode)
+            automaticMode.reset(gst_caps_from_string(
+                "video/x-raw,format=I420,width=1280,height=720,framerate=30/1"));
+    } else {
         GstElement* camera = gst_bin_get_by_name(GST_BIN(pipeline_), "camera");
         g_object_set(camera, "device", device.c_str(), nullptr);
         gst_object_unref(camera);
@@ -261,12 +275,13 @@ std::string CaptureSession::start(const std::string& device, void* previewWidget
             return "The selected video mode is no longer available. Refresh the device list or choose Auto.";
         }
 
-        const auto automaticMode = requestedMode ? Caps{} : preferredCameraCaps(advertised.get());
-        if (GstCaps* mode = requestedMode ? requestedMode : automaticMode.get()) {
-            GstElement* filter = gst_bin_get_by_name(GST_BIN(pipeline_), "camera_mode");
-            g_object_set(filter, "caps", mode, nullptr);
-            gst_object_unref(filter);
-        }
+        if (!requestedMode)
+            automaticMode = preferredCameraCaps(advertised.get());
+    }
+    if (GstCaps* mode = requestedMode ? requestedMode : automaticMode.get()) {
+        GstElement* filter = gst_bin_get_by_name(GST_BIN(pipeline_), "capture_mode");
+        g_object_set(filter, "caps", mode, nullptr);
+        gst_object_unref(filter);
     }
 
     if (gst_element_set_state(pipeline_, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE)
