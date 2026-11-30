@@ -43,8 +43,7 @@ public:
     CaptureSession(const CaptureSession&) = delete;
     CaptureSession& operator=(const CaptureSession&) = delete;
 
-    // An empty device path selects the synthetic source, optionally with explicit fixture caps.
-    // A null widget selects headless preview.
+    // An empty device path selects the synthetic source. A null widget selects headless preview.
     std::string start(const std::string& device, void* previewWidget, GstCaps* requestedMode = nullptr);
     std::vector<VideoMode> cameraModes(const std::string& device, std::string& error) const;
     void stop();

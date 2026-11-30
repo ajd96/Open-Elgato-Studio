@@ -31,7 +31,7 @@ ctest --test-dir build --output-on-failure
 ```
 
 If startup reports a missing GStreamer element, check `qml6glsink`, `glupload`,
-`glcolorconvert`, `v4l2src` and `pngenc` with `gst-inspect-1.0 ELEMENT`.
+`v4l2src` and `pngenc` with `gst-inspect-1.0 ELEMENT`.
 
 ## Local hardware smoke check
 
@@ -51,20 +51,6 @@ If startup reports a missing GStreamer element, check `qml6glsink`, `glupload`,
    negotiated dimensions and frame rate when reporting results.
 
 Capture-card qualification is tracked separately and requires access to a physical UVC capture card.
-
-### 1080p60 preview check
-
-Choose the same 1920 × 1080 at 60 fps mode and pixel format when comparing builds.
-Check motion in preview and save a PNG during the same run. If artifacts persist,
-compare with CPU color conversion for a single launch.
-
-```sh
-OPEN_ELGATO_STUDIO_CPU_PREVIEW=1 ./build/open-elgato-studio
-```
-
-When reporting the result, include the input format shown in the status, whether the
-issue looks like stutter or image corruption, and whether it appears in the PNG or
-only in live preview.
 
 ### Audio smoke check
 

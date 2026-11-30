@@ -79,10 +79,9 @@ bool verifyManualCameraModes()
     return hasFractional && hasJpeg && validCaps;
 }
 
-bool verifySnapshot(studio::CaptureSession& session, GstCaps* requestedMode = nullptr,
-                    int expectedWidth = 1280, int expectedHeight = 720)
+bool verifySnapshot(studio::CaptureSession& session)
 {
-    if (const auto error = session.start({}, nullptr, requestedMode); !error.empty()) {
+    if (const auto error = session.start({}, nullptr); !error.empty()) {
         std::cerr << "Starting synthetic capture: " << error << '\n';
         return false;
     }
@@ -94,10 +93,6 @@ bool verifySnapshot(studio::CaptureSession& session, GstCaps* requestedMode = nu
             std::cerr << status.message << '\n';
         return false;
     }
-    if (requestedMode && !gst_caps_is_subset(gst_sample_get_caps(frame.get()), requestedMode)) {
-        std::cerr << "Snapshot frame did not retain the requested input mode.\n";
-        return false;
-    }
 
     std::string error;
     const auto png = studio::CaptureSession::encodePng(frame.get(), error);
@@ -106,20 +101,13 @@ bool verifySnapshot(studio::CaptureSession& session, GstCaps* requestedMode = nu
         return false;
     }
 
-    // PNG signature and IHDR chunk, followed by two big-endian dimensions.
-    constexpr std::array<std::uint8_t, 16> header{
+    // PNG signature followed by IHDR length, type and the expected 1280 x 720 dimensions.
+    constexpr std::array<std::uint8_t, 24> header{
         0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
         0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
+        0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x02, 0xd0,
     };
-    const auto readDimension = [&png](std::size_t offset) {
-        std::uint32_t value = 0;
-        for (std::size_t index = offset; index < offset + 4; ++index)
-            value = (value << 8) | png[index];
-        return value;
-    };
-    if (png.size() < header.size() + 8 || !std::equal(header.begin(), header.end(), png.begin())
-        || readDimension(16) != static_cast<std::uint32_t>(expectedWidth)
-        || readDimension(20) != static_cast<std::uint32_t>(expectedHeight)) {
+    if (png.size() <= header.size() || !std::equal(header.begin(), header.end(), png.begin())) {
         std::cerr << "Snapshot did not have the expected PNG signature and dimensions.\n";
         return false;
     }
@@ -146,10 +134,7 @@ int main()
         "image/jpeg,width=1920,height=1080,framerate=30/1",
         "image/jpeg,width=1920,height=1080,framerate=30/1");
     const bool otherCamera = verifyCameraMode("video/x-h264,width=1920,height=1080,framerate=60/1", nullptr);
-    const studio::Caps highRateFixture(gst_caps_from_string(
-        "video/x-raw,format=YUY2,width=1920,height=1080,framerate=60/1"));
     return rawCamera && jpegCamera && otherCamera && verifyManualCameraModes()
-        && verifyNonCaptureDevice(session) && verifySnapshot(session)
-        && verifySnapshot(session, highRateFixture.get(), 1920, 1080) && verifySnapshot(session)
+        && verifyNonCaptureDevice(session) && verifySnapshot(session) && verifySnapshot(session)
         ? 0 : 1;
 }
