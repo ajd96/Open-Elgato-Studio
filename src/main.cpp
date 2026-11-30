@@ -20,8 +20,8 @@ int main(int argc, char* argv[])
     }
     gst_object_unref(sink);
 
-    QQmlApplicationEngine engine;
     DesktopController controller;
+    QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("studio"), &controller);
     engine.load(QUrl(QStringLiteral("qrc:/studio/src/Main.qml")));
     if (engine.rootObjects().isEmpty())
