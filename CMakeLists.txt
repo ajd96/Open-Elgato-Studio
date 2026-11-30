@@ -12,7 +12,7 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
     gstreamer-1.0>=1.24 gstreamer-app-1.0>=1.24 gstreamer-video-1.0>=1.24)
 pkg_check_modules(UDEV REQUIRED IMPORTED_TARGET libudev)
 
-add_library(studio_media src/capture_session.cpp)
+add_library(studio_media src/capture_session.cpp src/audio_monitor.cpp)
 target_include_directories(studio_media PUBLIC src)
 target_link_libraries(studio_media PUBLIC PkgConfig::GSTREAMER)
 

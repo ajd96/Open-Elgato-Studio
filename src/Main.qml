@@ -42,6 +42,7 @@ ApplicationWindow {
                     studio.refreshSources()
                     source.currentIndex = 0
                     mode.currentIndex = 0
+                    audio.currentIndex = 0
                 }
             }
 
@@ -74,6 +75,62 @@ ApplicationWindow {
             Layout.fillWidth: true
             text: studio.videoModeStatus
             visible: !studio.active && text.length > 0
+            wrapMode: Text.Wrap
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+
+            Label { text: qsTr("Audio input") }
+
+            ComboBox {
+                id: audio
+                Layout.fillWidth: true
+                model: studio.audioInputs
+                Accessible.name: qsTr("Audio input")
+                onActivated: index => studio.selectAudioInput(index)
+            }
+
+            ProgressBar {
+                Layout.preferredWidth: 96
+                from: -60
+                to: 0
+                value: studio.audioPeak
+                Accessible.name: qsTr("Input peak level")
+            }
+
+            Label {
+                Layout.minimumWidth: 78
+                text: studio.audioPeak <= -60 ? qsTr("≤ −60 dBFS")
+                                              : qsTr("%1 dBFS").arg(studio.audioPeak.toFixed(0))
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            enabled: audio.currentIndex > 0
+
+            Label { text: qsTr("Monitor volume") }
+
+            Slider {
+                Layout.fillWidth: true
+                from: 0
+                to: 1
+                value: studio.monitorGain
+                Accessible.name: qsTr("Monitor volume")
+                onMoved: studio.setMonitorGain(value)
+            }
+
+            Button {
+                text: studio.monitorMuted ? qsTr("Unmute monitor") : qsTr("Mute monitor")
+                onClicked: studio.setMonitorMuted(!studio.monitorMuted)
+            }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            text: studio.audioStatus
+            visible: text.length > 0
             wrapMode: Text.Wrap
         }
 

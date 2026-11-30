@@ -3,11 +3,12 @@
 An independent Linux desktop application for Elgato capture and presentation workflows.
 See the [architecture and milestone plan](docs/elgato-studio-linux-architecture.md).
 
-The first Milestone 1 build lists V4L2 capture endpoints, previews one source at a time
-and saves PNG snapshots. A synthetic test pattern lets you exercise the workflow without a device.
+The Milestone 1 build lists V4L2 capture endpoints, previews one source at a time,
+saves PNG snapshots, and monitors a selected PipeWire audio input. A synthetic test
+pattern lets you exercise video preview without a device.
 Auto preview prefers an advertised 720p30 mode when available. The **Video mode** menu
 also lists discrete raw and MJPEG modes advertised by the selected device. Stop preview
-before changing modes. Audio monitoring, MP4 recording and recovery are pending Milestone 1 work.
+before changing modes. MP4 recording and recovery are pending Milestone 1 work.
 
 ## Build on Ubuntu 24.04 LTS
 
@@ -21,7 +22,8 @@ sudo apt install build-essential cmake ninja-build pkg-config libudev-dev \
   qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
   qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-gl gstreamer1.0-qt6
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-gl gstreamer1.0-qt6 \
+  gstreamer1.0-pipewire pipewire wireplumber
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build
 ctest --test-dir build --output-on-failure
@@ -49,6 +51,19 @@ If startup reports a missing GStreamer element, check `qml6glsink`, `glupload`,
    negotiated dimensions and frame rate when reporting results.
 
 Capture-card qualification is tracked separately and requires access to a physical UVC capture card.
+
+### Audio smoke check
+
+1. Use a logged-in PipeWire desktop session. Choose a microphone or virtual source from
+   **Audio input**, then start either Facecam or synthetic video preview. **Video only**
+   is the default and leaves audio input closed. **Refresh** updates the source lists and
+   returns the audio selection to **Video only**.
+2. Speak into the selected microphone or feed the virtual source. Confirm the input meter
+   responds while playback is muted. With headphones connected, choose **Unmute monitor**
+   and adjust **Monitor volume**. The gain and mute controls affect local playback while the
+   meter continues to show the input peak in dBFS.
+3. Select **Video only** while preview is running. Confirm audio playback stops and video
+   preview stays live. Stop preview and confirm monitoring stops as well.
 
 If the camera is listed but preview fails, run the app from a terminal to capture the
 GStreamer error and V4L2 format negotiation details.
